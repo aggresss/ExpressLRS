@@ -539,6 +539,7 @@ static void UpdateConfiguration(AsyncWebServerRequest *request, JsonVariant &jso
     const JsonArray &array = json["button-actions"].as<JsonArray>();
     for (size_t button=0 ; button<array.size() ; button++)
     {
+      if (button >= 2) break; // buttonColors[2] has exactly 2 entries
       tx_button_color_t action;
       for (int pos=0 ; pos<button_GetActionCnt() ; pos++)
       {
@@ -589,6 +590,7 @@ static void ImportConfiguration(AsyncWebServerRequest *request, JsonVariant &jso
     for(JsonPair kv : json["model"].as<JsonObject>())
     {
       const uint8_t model = atoi(kv.key().c_str());
+      if (model >= CONFIG_TX_MODEL_CNT) continue; // reject out-of-range model indices
       const auto modelJson = kv.value().as<JsonObject>();
 
       config.SetModelId(model);
@@ -670,6 +672,7 @@ static void UpdateConfiguration(AsyncWebServerRequest *request, JsonVariant &jso
   JsonArray pwm = json["pwm"].as<JsonArray>();
   for(uint32_t channel = 0 ; channel < pwm.size() ; channel++)
   {
+    if (channel >= PWM_MAX_CHANNELS) break; // pwmChannels[PWM_MAX_CHANNELS] has exactly PWM_MAX_CHANNELS entries
     rx_config_pwm_t pwmChannel;
     pwmChannel.raw = pwm[channel];
     if (OPT_PWM_OUT_ONLY &&
@@ -699,7 +702,14 @@ static void WebUpdateSendNetworks(AsyncWebServerRequest *request)
       DBGLN("found %s", w.c_str());
       if (vs.find(w)==vs.end() && w.length()>0) {
         if (!vs.empty()) s += ",";
-        s += "\"" + w + "\"";
+        // Serialize through ArduinoJson to properly escape special characters
+        // (quotes, backslashes, control codes) in the SSID that could inject
+        // arbitrary JSON into the network list response.
+        JsonDocument ssidDoc;
+        ssidDoc.set(w);
+        String escaped;
+        serializeJson(ssidDoc, escaped);
+        s += escaped;
         vs.insert(w);
       }
     }
@@ -752,8 +762,8 @@ static void WebUpdateSetHome(AsyncWebServerRequest *request)
   String onInterval = request->arg("wifi-on-interval");
 
   DBGLN("Setting network %s", ssid.c_str());
-  strcpy(station_ssid, ssid.c_str());
-  strcpy(station_password, password.c_str());
+  strlcpy(station_ssid, ssid.c_str(), sizeof(station_ssid));
+  strlcpy(station_password, password.c_str(), sizeof(station_password));
   if (request->hasArg("save")) {
     strlcpy(firmwareOptions.home_wifi_ssid, ssid.c_str(), sizeof(firmwareOptions.home_wifi_ssid));
     strlcpy(firmwareOptions.home_wifi_password, password.c_str(), sizeof(firmwareOptions.home_wifi_password));
@@ -1056,8 +1066,8 @@ static void startWiFi(unsigned long now)
   WiFi.persistent(false);
   WiFi.disconnect();
   WiFi.mode(WIFI_OFF);
-  strcpy(station_ssid, firmwareOptions.home_wifi_ssid);
-  strcpy(station_password, firmwareOptions.home_wifi_password);
+  strlcpy(station_ssid, firmwareOptions.home_wifi_ssid, sizeof(station_ssid));
+  strlcpy(station_password, firmwareOptions.home_wifi_password, sizeof(station_password));
   if (station_ssid[0] == 0) {
     changeTime = now;
     changeMode = WIFI_AP;
