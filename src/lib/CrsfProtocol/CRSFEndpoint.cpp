@@ -247,6 +247,12 @@ uint8_t CRSFEndpoint::sendParameter(const crsf_addr_e origin, const bool isElrs,
     // Data left to send is adjustedSize - chunks sent already
     const uint8_t chunkSize = std::min((uint8_t)(dataSize - (fieldChunk * chunkMax)), chunkMax);
 
+    // Reject out-of-range chunk requests before computing the chunk offset.
+    // fieldChunk is externally supplied from the protocol frame; an attacker can
+    // set it beyond chunkCnt to make chunkStart point past chunkBuffer[256+4].
+    if (fieldChunk >= chunkCnt)
+        return 0;
+
     // Move chunkStart back 2 bytes to add (FieldId + ChunksRemain) to each packet
     chunkStart = &chunkBuffer[fieldChunk * chunkMax];
     chunkStart[0] = parameter->id;                 // FieldId
@@ -297,6 +303,10 @@ void CRSFEndpoint::registerParameter(void *definition, const parameterHandlerCal
 
 void CRSFEndpoint::parameterUpdateReq(const crsf_addr_e origin, const bool isElrs, const uint8_t parameterType, const uint8_t parameterIndex, void *payload)
 {
+    // Validate parameterIndex before any array access; the index comes directly
+    // from the external CRSF frame and must be in range.
+    if (parameterIndex >= MAX_CRSF_PARAMETERS)
+        return;
     propertiesCommon *parameter = paramDefinitions[parameterIndex];
     requestOrigin = origin;
     uint8_t parameterArg = *((uint8_t *)payload);

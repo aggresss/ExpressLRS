@@ -24,8 +24,13 @@ void CRSFRouter::processMessage(CRSFConnector *connector, const crsf_header_t *m
     {
         if (connector)
         {
-            // The spec say's the heartbeat payload is a int16_t, so we skip the leading byte; because it's in MSB format
-            connector->addDevice((crsf_addr_e)((uint8_t *)message)[sizeof(crsf_header_t) + 1]);
+            // Heartbeat payload is a int16_t; we read the second byte.
+            // Require at least 2 bytes of payload (frame_size >= CRSF_FRAME_SIZE(2)).
+            if (message->frame_size >= CRSF_FRAME_SIZE(2))
+            {
+                // The spec say's the heartbeat payload is a int16_t, so we skip the leading byte; because it's in MSB format
+                connector->addDevice((crsf_addr_e)((uint8_t *)message)[sizeof(crsf_header_t) + 1]);
+            }
         }
         return;
     }
@@ -100,6 +105,10 @@ void CRSFRouter::deliverMessageTo(const crsf_addr_e destination, const crsf_head
 
 void CRSFRouter::SetHeaderAndCrc(crsf_header_t *frame, const crsf_frame_type_e frameType, const uint8_t frameSize)
 {
+    // frameSize must be at least CRSF_FRAME_NOT_COUNTED_BYTES so that
+    // 'frameSize - 1' and 'frameSize - CRSF_FRAME_NOT_COUNTED_BYTES' do not underflow.
+    if (frameSize < CRSF_FRAME_NOT_COUNTED_BYTES)
+        return;
     frame->sync_byte = CRSF_SYNC_BYTE;
     frame->frame_size = frameSize;
     frame->type = frameType;
