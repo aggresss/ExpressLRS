@@ -56,8 +56,12 @@ void RxTxEndpoint::handleMspGetRxTxConfig(crsf_ext_header_t *extMessage)
 void RxTxEndpoint::handleMspSetRxTxConfig(crsf_ext_header_t *extMessage)
 {
     // Encapsulated MSP header is (0x30, mspPayloadSize, command)
+    // payload[1] must be >= 1 (at minimum the subcommand byte itself); guard
+    // against underflow before subtracting 1 for the subcommand in payload[3].
+    if (extMessage->payload[1] < 1)
+        return;
     // Subtract one from mspPayloadSize for the subcommand in payload[3]
-    auto payloadLen = extMessage->payload[1] - 1;
+    const auto payloadLen = (uint8_t)(extMessage->payload[1] - 1);
     auto mspPayload = &extMessage->payload[4];
 
     switch ((MSP_ELRS_RXTX_CONFIG_SUBCMD)extMessage->payload[3])
@@ -74,8 +78,13 @@ void RxTxEndpoint::handleMspSetRxTxConfig(crsf_ext_header_t *extMessage)
         case MSP_ELRS_RXTX_CONFIG_SUBCMD::BIND_PHRASE:
             // 0 len payload supported to clear binding
             #if defined(DEBUG_LOG)
-            mspPayload[payloadLen] = 0; // will overwrite CRC
-            DBGLN("Set bindphrase '%s'", (char *)mspPayload);
+            {
+                // Use a local copy for logging; never write into the received frame buffer.
+                char dbgBuf[payloadLen + 1];
+                memcpy(dbgBuf, mspPayload, payloadLen);
+                dbgBuf[payloadLen] = '\0';
+                DBGLN("Set bindphrase '%s'", dbgBuf);
+            }
             #endif
             config.SetBindPhrase(mspPayload, payloadLen);
             scheduleRebootTime(200);
