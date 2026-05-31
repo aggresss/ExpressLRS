@@ -157,6 +157,13 @@ static uint8_t scanIndex;
 uint8_t ExpressLRS_nextAirRateIndex;
 int8_t SwitchModePending;
 
+// Pending OTA protocol change set by ProcessRfPacket_SYNC (ISR context).
+// 0xFF = no change pending; any other value is the new otaProtocol field.
+// Processed in the main loop by processPendingOtaProtocol().
+static volatile uint8_t pendingOtaProtocol = 0xFF;
+// Pending gemini antenna mode; 0xFF = no change pending.
+static volatile uint8_t pendingGeminiMode = 0xFF;
+
 int32_t PfdPrevRawOffset;
 RXtimerState_e RXtimerState;
 uint32_t GotConnectionMillis = 0;
@@ -1026,26 +1033,15 @@ static bool ICACHE_RAM_ATTR ProcessRfPacket_SYNC(uint32_t const now, OTA_Sync_s 
     DBGW('s');
 #endif
 
-    if (otaSync->otaProtocol == TX_MAVLINK_MODE)
-    {
-        config.SetSerialProtocol(PROTOCOL_MAVLINK);
-    }
-    else if (config.GetSerialProtocol() == PROTOCOL_MAVLINK)
-    {
-        config.SetSerialProtocol(PROTOCOL_CRSF);
-    }
-
-    // Check if otaProtocol has been updated.
-    if (config.IsModified())
-    {
-        deferExecutionMillis(100, [](){
-            reconfigureSerial();
-        });
-    }
+    // Record the TX's OTA protocol so the main loop can act on it safely.
+    // Calling config.Set* or deferExecutionMillis() here is not ISR-safe:
+    // config.Set* performs a non-atomic |= on m_modified, and deferExecutionMillis
+    // may call malloc() which can deadlock if the main loop holds the malloc lock.
+    pendingOtaProtocol = otaSync->otaProtocol;
 
     if (isDualRadio())
     {
-        config.SetAntennaMode(otaSync->geminiMode);
+        pendingGeminiMode = otaSync->geminiMode;
     }
 
     // Will change the packet air rate in loop() if this changes
@@ -1907,8 +1903,49 @@ static void updateSwitchMode()
     if (SwitchModePending <= 0)
         return;
 
+    // OtaUpdateSerializers writes global serializer function pointers that ISRs
+    // may be reading concurrently; guard the update with an interrupt lock.
+    noInterrupts();
     OtaUpdateSerializers((OtaSwitchMode_e)(SwitchModePending - 1), ExpressLRS_currAirRate_Modparams->PayloadLength);
+    interrupts();
     SwitchModePending = 0;
+}
+
+// Process the OTA serial-protocol change that was signalled by ProcessRfPacket_SYNC.
+// Must be called from the main loop (non-ISR context) where config.Set* and
+// deferExecutionMillis() are safe to call.
+static void processPendingOtaProtocol()
+{
+    uint8_t proto = pendingOtaProtocol;
+    if (proto == 0xFF)
+        return;
+    pendingOtaProtocol = 0xFF;
+
+    // Only switch TO MAVLink if the TX explicitly requests it.
+    // Do NOT force the RX back to CRSF when the TX is not in MAVLink mode;
+    // the serial protocol is a local user setting that the TX sync packet
+    // must not overwrite silently.
+    if (proto == TX_MAVLINK_MODE)
+    {
+        config.SetSerialProtocol(PROTOCOL_MAVLINK);
+    }
+
+    if (isDualRadio())
+    {
+        uint8_t gem = pendingGeminiMode;
+        if (gem != 0xFF)
+        {
+            pendingGeminiMode = 0xFF;
+            config.SetAntennaMode(gem);
+        }
+    }
+
+    if (config.IsModified())
+    {
+        deferExecutionMillis(100, [](){
+            reconfigureSerial();
+        });
+    }
 }
 
 static void CheckConfigChangePending()
@@ -2066,6 +2103,7 @@ void loop()
     checkRebootTime(now);
 
     CheckConfigChangePending();
+    processPendingOtaProtocol();
     executeDeferredFunction(micros());
 
     if (connectionState > MODE_STATES)
