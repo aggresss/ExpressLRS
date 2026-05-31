@@ -384,7 +384,11 @@ void sendMAVLinkTelemetryToBackpack(const uint8_t *data)
         return;
     }
 
+    // data[1] is the self-reported payload byte count; validate it before use
+    // to prevent an out-of-bounds read when a truncated/malformed frame arrives.
     const uint8_t count = data[1];
+    if (count == 0 || count > CRSF_PAYLOAD_SIZE_MAX)
+        return;
     BackpackOrLogStrm->write(data + CRSF_FRAME_NOT_COUNTED_BYTES, count);
 }
 

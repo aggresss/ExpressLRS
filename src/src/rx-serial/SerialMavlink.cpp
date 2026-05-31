@@ -119,7 +119,7 @@ void SerialMavlink::sendQueuedData(uint32_t maxBytesToSend)
     mavlinkOutputBuffer.popBytes(apBuf, size);
     mavlinkOutputBuffer.unlock();
 
-    for (uint8_t i = 0; i < size; ++i)
+    for (uint16_t i = 0; i < size; ++i)
     {
         uint8_t c = apBuf[i];
 
@@ -147,7 +147,13 @@ void SerialMavlink::event()
 
 void SerialMavlink::forwardMessage(const uint8_t *data)
 {
-    mavlinkOutputBuffer.atomicPushBytes(data + 2, data[1]);
+    // data[1] is the self-reported payload length; guard against truncated frames
+    // where data[1] could exceed the actual readable bytes.
+    const uint8_t len = data[1];
+    if (len > 0 && len <= CRSF_PAYLOAD_SIZE_MAX)
+    {
+        mavlinkOutputBuffer.atomicPushBytes(data + 2, len);
+    }
 }
 
 bool SerialMavlink::GetNextPayload(uint8_t* nextPayloadSize, uint8_t *payloadData)
