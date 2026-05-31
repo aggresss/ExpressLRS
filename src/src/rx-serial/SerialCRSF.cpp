@@ -20,8 +20,15 @@ void SerialCRSF::forwardMessage(const crsf_header_t *message)
             // See https://github.com/tbs-fpv/tbs-crsf-spec/blob/main/crsf.md#frame-details
             data[0] = CRSF_SYNC_BYTE;
             _fifo.lock();
-            _fifo.push(totalBufferLen);
-            _fifo.pushBytes(data, totalBufferLen);
+            // Use ensure() to atomically guarantee space before pushing the length
+            // prefix and payload.  Without this, pushBytes() could flush the entire
+            // queue mid-frame if space runs out after push(totalBufferLen) has
+            // already written the length prefix, corrupting all queued frames.
+            if (_fifo.ensure(totalBufferLen + 1))
+            {
+                _fifo.push(totalBufferLen);
+                _fifo.pushBytes(data, totalBufferLen);
+            }
             _fifo.unlock();
         }
     }

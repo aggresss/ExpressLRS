@@ -295,6 +295,15 @@ public:
         while(!available(requiredSize))
         {
             uint8_t len = pop();
+            // Guard against a corrupted length prefix causing numElements to
+            // underflow (unsigned wraparound to ~0).  If len is larger than
+            // the number of bytes we believe are in the FIFO, the queue is in
+            // an inconsistent state; flush it and signal failure.
+            if (len > numElements)
+            {
+                flush();
+                return false;
+            }
             head = (head + len) % FIFO_SIZE;
             numElements -= len;
         }

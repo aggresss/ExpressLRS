@@ -22,6 +22,15 @@ void SerialIO::sendQueuedData(uint32_t maxBytesToSend)
     {
         _fifo.lock();
         uint8_t OutPktLen = _fifo.pop();
+        // Verify the FIFO actually contains OutPktLen bytes before reading.
+        // A corrupted length prefix (FIFO underrun) would cause popBytes to
+        // flush the queue and leave OutData uninitialised; guard here to avoid
+        // transmitting stack garbage to the serial port.
+        if (_fifo.size() < OutPktLen)
+        {
+            _fifo.unlock();
+            break;
+        }
         uint8_t OutData[OutPktLen];
         _fifo.popBytes(OutData, OutPktLen);
         _fifo.unlock();
