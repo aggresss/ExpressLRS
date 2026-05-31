@@ -1070,26 +1070,24 @@ void RxConfig::UpgradeEepromV9V10(uint8_t ver)
     m_eeprom->Get(0, old);
 
     UpgradeUid(nullptr, old.uid);
-    // Version 10 is the main structure, version 11 changes the PWM structure
-    if (ver != 10)
-    {
-        CONFCOPY(serial1Protocol);
-        CONFCOPY(vbat.scale);
-        CONFCOPY(vbat.offset);
-        CONFCOPY(bindStorage);
-        CONFCOPY(power);
-        CONFCOPY(antennaMode);
-        CONFCOPY(forceTlmOff);
-        CONFCOPY(rateInitialIdx);
-        CONFCOPY(modelId);
-        CONFCOPY(serialProtocol);
-        CONFCOPY(failsafeMode);
-        CONFCOPY(teamraceChannel);
-        CONFCOPY(teamracePosition);
-        CONFCOPY(teamracePitMode);
-        CONFCOPY(targetSysId);
-        CONFCOPY(sourceSysId);
-    }
+    // Version 10 and 11 both use the same non-PWM fields; migrate all of them
+    // regardless of which version we are upgrading from.
+    CONFCOPY(serial1Protocol);
+    CONFCOPY(vbat.scale);
+    CONFCOPY(vbat.offset);
+    CONFCOPY(bindStorage);
+    CONFCOPY(power);
+    CONFCOPY(antennaMode);
+    CONFCOPY(forceTlmOff);
+    CONFCOPY(rateInitialIdx);
+    CONFCOPY(modelId);
+    CONFCOPY(serialProtocol);
+    CONFCOPY(failsafeMode);
+    CONFCOPY(teamraceChannel);
+    CONFCOPY(teamracePosition);
+    CONFCOPY(teamracePitMode);
+    CONFCOPY(targetSysId);
+    CONFCOPY(sourceSysId);
     for (unsigned ch=0; ch<16; ++ch)
         PwmConfigV9(&old.pwmChannels[ch], &m_config.pwmChannels[ch]);
 }
@@ -1327,7 +1325,7 @@ RxConfig::SetStorageProvider(ELRS_EEPROM *eeprom)
 void
 RxConfig::SetPwmChannel(uint8_t ch, uint16_t failsafe, uint8_t inputCh, bool inverted, uint8_t mode, uint8_t stretched)
 {
-    if (ch > PWM_MAX_CHANNELS)
+    if (ch >= PWM_MAX_CHANNELS)
         return;
 
     rx_config_pwm_t *pwm = &m_config.pwmChannels[ch];
@@ -1347,7 +1345,7 @@ RxConfig::SetPwmChannel(uint8_t ch, uint16_t failsafe, uint8_t inputCh, bool inv
 void
 RxConfig::SetPwmChannelRaw(uint8_t ch, uint32_t raw)
 {
-    if (ch > PWM_MAX_CHANNELS)
+    if (ch >= PWM_MAX_CHANNELS)
         return;
 
     rx_config_pwm_t *pwm = &m_config.pwmChannels[ch];
